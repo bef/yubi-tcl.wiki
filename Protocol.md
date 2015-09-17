@@ -1,0 +1,17 @@
+# Protocol #
+The yubi-tcl validation server is (almost) compliant to Yubico's [Validation Protocol Version 2.0](http://code.google.com/p/yubikey-val-server-php/wiki/ValidationProtocolV20). Since this implementation is a standalone server, replication and synchronisation have been omitted.
+
+## Deviations ##
+  * A `nonce` must always be a hex string (`[0-9a-f]`)
+  * id must be an integer
+  * HMAC for requests can either be optional or be forced by server configuration.
+  * The `sl` parameter in a request is being ignored and OK-responses always contain `sl=100`. The error status `NOT_ENOUGH_ANSWERS` is not implemented.
+If an additional parameter `ext=1` is given with the request, then
+  * Error responses include a description in `errormsg`.
+  * OK-responses contain a normalised version of the OTP, independent from keyboard layouts, as if it was entered with a QWERTY-keyboard. (parameter `usopt`)
+
+## Protocol Version 1.1 Compatibility ##
+yubi-tcl supports [Validation Protocol Version 1.1](http://code.google.com/p/yubikey-val-server-php/wiki/ValidationProtocolV11) by appending v11compatible=1 to the API request, e.g.
+```
+http://localhost:88/cgi-bin/yubiverify2.0.tcl?id=%d&otp=%s&v11compatible=1
+```

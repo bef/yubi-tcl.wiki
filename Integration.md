@@ -1,0 +1,147 @@
+
+
+# Integration #
+## Linux-PAM (yubico-pam) ##
+  * Download and install [yubico-pam](http://code.google.com/p/yubico-pam/)
+  * Create or use a Yubikey emitting 44 OTP characters (12 public identity + 32 encrypted OTP), e.g. `djiehevlhitindetjnfclldbdngihdketubiguvggfgj`
+  * Extract your yubikey's token ID (first 12 characters of the OTP): `djiehevlhiti`
+  * Create/Change your _authfile_ as described in [YubikeyAndSSHViaPAM](http://code.google.com/p/yubico-pam/wiki/YubikeyAndSSHViaPAM);
+  * If you are using a keyboard layout not covered by Yubico's modhex encoding, e.g. Dvorak, then you may like to add several token IDs for the same key to your _authfile_:
+```
+root:djiehevlhiti:ehc.d.kndcyc
+```
+  * Configure PAM, e.g. /etc/pam.d/sshd:
+```
+auth sufficient pam_yubico.so authfile=/etc/yubikeyid id=2 key=rj63rneL80QxG/nM6Ep7jQ== url=http://localhost:88/cgi-bin/yubiverify2.0.tcl?id=%d&otp=%s&v11compatible=1 debug
+```
+This example PAM configuration line grants access with yubikey authentication (one factor), if listed as first _auth_ line (see `man pam.d`, keyword `sufficient`).
+
+Parameters include `id` and `key` for the validation API. Both can be printed out with the _yubi\_key\_mgmt_ tool:
+```
+$ ./tools/yubi_key_mgmt.tcl list user 2
+====[ user 2 ]====
+  apikey               ae3eb7ae778bf344311bf9cce84a7b8d
+  service_description  devvm PAM
+  force_hmac           1
+  ## apikey (BASE64)   rj63rneL80QxG/nM6Ep7jQ==
+```
+The API URL must be compatible with [ykclient](http://code.google.com/p/yubico-c-client), meaning
+  1. all query parameters must be sorted by key AND
+  1. v11compatible=1 turns on validation protocol version 1.1 compatibility mode.
+`debug` is for debugging only and should be removed on production systems.
+
+Additional parameters and documentation can be found on the [yubico-pam readme page](http://code.google.com/p/yubico-pam/wiki/ReadMe).
+
+## Linux-PAM (libpam-script) ##
+  * Follow instructions in "Linux-PAM (yubico-pam)", but install `libpam-script` instead, e.g. `apt-get install libpam-script`
+  * Configure PAM, e.g. /etc/pam.d/sshd:
+```
+auth sufficient pam_script.so dir=/opt/yubi/auth
+```
+  * If 'dir' is missing (as in the default installation), copy or link `auth_cmd.tcl` to `/usr/share/libpam-script/pam_script_auth` + call `pam-auth-update`:
+```
+ln -s /opt/yubi/auth/auth_cmd.tcl /usr/share/libpam-script/pam_script_auth
+pam-auth-update
+```
+
+Note on Debian (wheezy) and Ubuntu (trusty) (possibly others): The libpam-script package automatically inserts itself into the authentication chain. The symbolic link `pam_script_auth` is in `/usr/share/libpam-script` by default.
+This can be changed by adding a file like the following:
+```
+cat <<EOF >/usr/share/pam-configs/pam_script_yubi
+Name: Support for authentication via pam_script + yubi key
+Default: yes
+Priority: 257
+Auth-Type: Primary
+Auth:
+       sufficient         pam_script.so dir=/opt/yubi/auth
+EOF
+```
+To activate use `pam-auth-update`.
+
+## php-yubico ##
+  * Download and unpack [php-yubico](http://code.google.com/p/php-yubico/)
+  * take a look at this [working code snippet](https://code.google.com/p/yubi-tcl/source/browse/trunk/examples/php-yubico-example.php)
+
+## OpenSSH two-factor authentication (SSH key + OTP) ##
+  * Set up ssh with public key authentication: [HOWTO](http://www.google.co.uk/search?q=howto+openssh+publickey)
+  * Set up sshd\_config (usually `/etc/ssh/sshd_config`) - append the following lines or an equivalent at the end of your sshd\_config:
+```
+	AcceptEnv SSH_AUTH_OTP
+	Match User user,test Address 0.0.0.0/0,!172.16.0.0/16
+	        #Banner /etc/otp_banner
+	        PasswordAuthentication no
+	        PubkeyAuthentication yes
+	        ForceCommand /opt/yubi/auth/auth_cmd.tcl ini=/opt/yubi/etc/authorized_yubi.ini
+```
+> The ForceCommand script verifies the correct input of an OTP token after successful public key authentication.
+  * Configure validation server and allowed keys in `/opt/yubi/etc/authorized_yubi.ini`:
+```
+[global]
+api_url = http://localhost:88/cgi-bin/yubiverify2.0.tcl
+api_id = 1
+api_key = 2l0alAfbbfG1R8Da77Ypig==
+
+[user:user]
+tokenids = djiehevlhiti djbvbvkgvfth djtvuvefnjth
+
+[user:test]
+tokenids = cccccccirnnn
+api_url = http://api.yubico.com/wsapi/2.0/verify
+api_id = 42
+api_key = dGhpcyBpcyBhIHRlc3Q=
+```
+> > User `user` has three yubikeys with private token IDs. User `test` will be validated against a different validation server.
+  * Set up scp/sftp compatibility:
+> > The OTP token may be passed to the server side either interactively (stdin), or by sharing the environment valiable `SSH_AUTH_OTP`. This can be useful for `scp` or `sftp`. A simple replacement scp command could be
+```
+	alias scp-otp='echo -n "OTP: "; read SSH_AUTH_OTP; export SSH_AUTH_OTP; scp -oSendEnv=SSH_AUTH_OTP'
+```
+
+  * example SSH session with incorrect token:
+```
+$ ssh user@devvm
+One-Time-Password: aoeu
+permission denied.
+Connection to devvm closed.
+```
+  * example SSH session with correct token:
+```
+$ ssh user@devvm
+One-Time-Password: ehc.d.kndcycgniuunxcyyibjy.jkxubj.jtyjcpbypp
+user@devvm:~$	
+```
+  * example SCP:
+```
+$ scp-otp /etc/hosts user@devvm:/tmp
+OTP: ehc.d.kndcyciicjdddj.utdxeutchgubh.cgugipndj
+hosts                                                                  100%  805     0.8KB/s   00:00    
+Transferred: sent 3952, received 2552 bytes, in 0.9 seconds
+Bytes per second: sent 4600.0, received 2970.5
+```
+
+## OpenSSH two-factor authentication (Static Password + OTP) ##
+  * Enable PAM-Script as explained above
+  * Enable PAM and password authentication for some user in `sshd_config`:
+```
+# ...
+UsePAM yes
+# ...
+Match User user
+    PasswordAuthentication yes
+    PubkeyAuthentication no
+```
+  * Configure a password for your key in `authorized_yubi.ini`:
+```
+[user:user]
+tokenids = djiehevlhiti
+password:djiehevlhiti = 0000
+```
+
+## OpenVPN ##
+```
+# ...
+auth-user-pass-verify /opt/yubi/auth/auth_cmd.tcl via-env
+username-as-common-name
+client-cert-not-required
+script-security 3
+```
