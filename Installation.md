@@ -7,9 +7,9 @@ The following software is required in order to run yubi-tcl:
 On Debian or Ubuntu try: `apt-get install tcl8.5 tcllib`
 
 ## Download / Checkout ##
-  * Stable releases can be downloaded from https://code.google.com/p/yubi-tcl/downloads/list
-  * Development versions can be checked out as explained on the [checkout page](https://code.google.com/p/yubi-tcl/source/checkout), e.g.
-> `svn checkout http://yubi-tcl.googlecode.com/svn/trunk/ yubi-tcl`
+```
+git clone https://github.com/bef/yubi-tcl.git
+```
 
 ## Files ##
 | auth/ | interface scripts for client authentication |
